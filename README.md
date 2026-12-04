@@ -35,7 +35,7 @@ Robinhood Chain is an **Arbitrum Orbit L2**, so every field is EVM-native — `t
 
 > **New in 0.7.0 — `holder_growth`: who arrived and who left.** `client.tokens().holders(address, &params)` now returns `holder_growth` on `GET /rhc/tokens/{address}/holders`: `{ "1h", "24h", "7d" }` × `{ cutoff_block, entered, entered_still_holding, exited, net }`. *entered* = addresses whose first `Transfer` of the token landed at-or-after the window's cutoff block (any current balance); *entered_still_holding* = those still non-zero; *exited* = pre-existing holders whose last movement in the window left them at zero; *net* ≈ the change in `holder_count`. Pools and burn addresses are excluded from every count. This exists because RHC balances are folded from ERC-20 Transfer logs on our own node — the fold keeps first-seen and last-moved blocks per address and retains zero-balance rows — so it is a direct read, not an estimate; the Solana census is a point-in-time ledger scan with no history and cannot answer this. A window is `null` (never 0) only when the chain had no ingested trades in it; the whole block is `null` only if the growth read failed. Sanity check from ship day: a token launched that morning showed 593 entered / 560 still holding over 24h, and `holder_count` was exactly 560. Deserialize it with `serde_json::from_value::<Option<types::HolderGrowth>>(resp["holder_growth"].clone())`.
 
-> **New in 0.6.0 — wallet intelligence.** Ten new operations covering the Robinhood Chain wallet surface, which had no SDK binding at all until now: a new `client.wallet` namespace — `profile()`, `pnl()`, `positions()`, `trades()`, `watchlist()`, `track()`, `untrack()`, `relabel()`, `tracked_trades()` and `tracked_summary()`. Everything is **ETH**-denominated, and cost basis is FIFO over a rolling 90-day window — `cost_basis_observable_from` names the date the window opens, so a position opened before it reads as a sell with no matching buy. The profile / PnL / positions trio shares ONE snapshot cache server-side, so calling all three on an address costs roughly one computation rather than three; `cache_hit` says which call paid for it. Watchlist quotas are **per chain** (PRO 50 / ULTRA 100 / BUSINESS 500 RHC wallets), independent of your Solana list.
+> **New in 0.6.0 — wallet intelligence.** Ten new operations covering the Robinhood Chain wallet surface, which had no SDK binding at all until now: a new `client.wallet` namespace — `profile()`, `pnl()`, `positions()`, `trades()`, `watchlist()`, `track()`, `untrack()`, `relabel()`, `tracked_trades()` and `tracked_summary()`. Everything is **ETH**-denominated, and cost basis is FIFO over a rolling 90-day window — `cost_basis_observable_from` names the date the window opens, so a position opened before it reads as a sell with no matching buy. The profile / PnL / positions trio shares ONE snapshot cache server-side, so calling all three on an address costs roughly one computation rather than three; `cache_hit` says which call paid for it. Watchlist quotas are **per chain** (PRO 50 / ULTRA 250 / BUSINESS 1,000 RHC wallets), independent of your Solana list.
 
 ## Install
 
@@ -93,9 +93,9 @@ The `RobinhoodChain` client exposes namespaced sub-clients:
 | `client.alpha_wallets` | Smart-money wallet ranking |
 | `client.copytrade` | Copy-trade rule engine: rules + fired-signal history (PRO+); rules follow any valid wallet, KOL or not (`source_admission`, `operational_state`) |
 | `client.price_alerts` | Price-alert rule engine: alerts + dip/recovery events (PRO+) |
-| `client.stream` | WebSocket streaming token issuance (**non-expiring since 2026-08-27**) + rotation *(new 0.8.1)* + the six `rhc:*` channels (see [Streaming](#streaming)) |
+| `client.stream` | WebSocket streaming token issuance (**non-expiring since 2026-08-27**) + rotation *(new 0.8.1)* + constants for six `rhc:*` channels (see [Streaming](#streaming)) |
 
-## Endpoint → method map (54 operations listed, 42 paths — plus the 10 `client.wallet` operations documented in the 0.6.0 note above)
+## Endpoint → method map (74 operations, 60 paths)
 
 > The table previously claimed "all 25 routes" — it had silently omitted the five
 > token-intel endpoints added in 0.3.0 (`top-traders`, `flow`, `peak-history`,
@@ -110,6 +110,8 @@ The `RobinhoodChain` client exposes namespaced sub-clients:
 | 4 | `GET /rhc/kol/coordination` | `client.kol.coordination(&params)` | BASIC+ |
 | 5 | `GET /rhc/kol/first-touches` | `client.kol.first_touches(&params)` | BASIC+ |
 | 6 | `GET /rhc/kol/{wallet}` | `client.kol.wallet(addr)` | BASIC+ |
+| + | `GET /rhc/kol/scouts/leaderboard` | `client.kol.scouts_leaderboard(&params)` | PRO+ |
+| + | `GET /rhc/kol/leaderboard?sort=winrate_7d\|winrate_30d` | `client.kol.winrate_leaderboard(&params)` (same route as #2, win-rate rows) | PRO+ |
 | 7 | `GET /rhc/trades` | `client.trades.list(&params)` | PRO+ |
 | 8 | `GET /rhc/lp-events` | `client.trades.lp_events(&params)` — liquidity **removals** only (rug signal); raw uint256 strings; `types::LpEventsParams` | PRO+ |
 | 9 | `GET /rhc/tokens` | `client.tokens.list(&params)` | PRO+ |
@@ -125,6 +127,13 @@ The `RobinhoodChain` client exposes namespaced sub-clients:
 | 18 | `GET /rhc/tokens/{address}/peak-history` | `client.tokens.peak_history(addr, &params)` | PRO+ |
 | 19 | `GET /rhc/tokens/{address}/risk` | `client.tokens.risk(addr)` | PRO+ |
 | 20 | `GET /rhc/tokens/{address}/holders` | `client.tokens.holders(addr, &params)` — includes `holder_growth` (1h/24h/7d entered / exited / net; `types::HolderGrowth`) | PRO+ |
+| + | `GET /rhc/tokens/{address}/bundle-share` | `client.tokens.bundle_share(addr, &params)` | PRO+ |
+| + | `GET /rhc/tokens/{address}/bundles` | `client.tokens.bundles(addr, &params)` | PRO+ |
+| + | `GET /rhc/tokens/{address}/kol-trades` | `client.tokens.kol_trades(addr, &params)` | BASIC+ (`include_balances` PRO+) |
+| + | `GET /rhc/tokens/{address}/early-buyers` | `client.tokens.early_buyers(addr, &params)` | PRO+ |
+| + | `GET /rhc/tokens/locks` | `client.tokens.locks_feed(&params)` | PRO+ |
+| + | `GET /rhc/tokens/{address}/locks` | `client.tokens.locks(addr, &params)` | PRO+ |
+| + | `GET /rhc/tokens/unlocks` | `client.tokens.unlocks(&params)` | PRO+ |
 | 21 | `POST /rhc/token/batch` | `client.tokens.batch(&addresses)` | BASIC+ |
 | 22 | `POST /rhc/tokens/batch/buyer-quality` | `client.tokens.batch_buyer_quality(&addresses)` | BASIC+ |
 | 23 | `GET /rhc/deployer-hunter/leaderboard` | `client.deployer_hunter.leaderboard(&params)` | BASIC+ |
@@ -132,12 +141,23 @@ The `RobinhoodChain` client exposes namespaced sub-clients:
 | 25 | `GET /rhc/deployer-hunter/{address}/trajectory` | `client.deployer_hunter.trajectory(addr)` | BASIC+ |
 | 26 | `GET /rhc/deployer-hunter/{address}/tokens` | `client.deployer_hunter.tokens(addr, &params)` | BASIC+ |
 | 27 | `GET /rhc/deployer-hunter/{address}/history` | `client.deployer_hunter.history(addr, &params)` | PRO+ |
+| + | `GET /rhc/deployer-hunter/{address}/activity` | `client.deployer_hunter.activity(addr, &params)` | PRO+ |
 | 28 | `GET /rhc/deployer-hunter/best-tokens` | `client.deployer_hunter.best_tokens(&params)` | BASIC+ |
 | 29 | `GET /rhc/deployer-hunter/recent-bonds` | `client.deployer_hunter.recent_bonds(&params)` | BASIC+ |
 | 30 | `GET /rhc/deployer-hunter/stats` | `client.deployer_hunter.stats()` | BASIC+ |
 | 31 | `GET /rhc/deployer-hunter/alerts` | `client.deployer_hunter.alerts(&params)` | BASIC+ |
 | 32 | `GET /rhc/alpha-wallets` | `client.alpha_wallets.list(&params)` | PRO+ |
 | + | `GET /rhc/wallet/{address}/funding` | `client.wallet.funding(address, &WalletFundingParams)` | PRO+ (`direct_funding` relationships ULTRA+) |
+| + | `GET /rhc/wallet/{address}` | `client.wallet.profile(addr)` | PRO+ |
+| + | `GET /rhc/wallet/{address}/pnl` | `client.wallet.pnl(addr)` | PRO+ |
+| + | `GET /rhc/wallet/{address}/positions` | `client.wallet.positions(addr)` | PRO+ |
+| + | `GET /rhc/wallet/{address}/trades` | `client.wallet.trades(addr, &params)` | PRO+ |
+| + | `GET /rhc/wallet-tracker/watchlist` | `client.wallet.watchlist()` | PRO+ |
+| + | `POST /rhc/wallet-tracker/watchlist` | `client.wallet.track(&params)` | PRO+ |
+| + | `DELETE /rhc/wallet-tracker/watchlist/{address}` | `client.wallet.untrack(addr)` | PRO+ |
+| + | `PATCH /rhc/wallet-tracker/watchlist/{address}` | `client.wallet.relabel(addr, label)` | PRO+ |
+| + | `GET /rhc/wallet-tracker/trades` | `client.wallet.tracked_trades(&params)` | PRO+ |
+| + | `GET /rhc/wallet-tracker/summary` | `client.wallet.tracked_summary(&params)` | PRO+ |
 | 33 | `GET /rhc/copytrade/subscriptions` | `client.copytrade.list()` | PRO+ |
 | 34 | `POST /rhc/copytrade/subscriptions` | `client.copytrade.create(&params)` | PRO+ |
 | 35 | `GET /rhc/copytrade/subscriptions/{id}` | `client.copytrade.get(id)` | PRO+ |
@@ -161,8 +181,8 @@ The `RobinhoodChain` client exposes namespaced sub-clients:
 | 53 | `PATCH /rhc/kol/first-touches/subscriptions/{id}` | `client.kol.first_touch_subscriptions_update(uuid, &params)` | ULTRA+ |
 | 54 | `DELETE /rhc/kol/first-touches/subscriptions/{id}` | `client.kol.first_touch_subscriptions_delete(uuid)` | ULTRA+ |
 
-`BASIC+` = any valid key (including the free tier — note free keys read live feeds like the KOL tape on a 5-minute delay; paid tiers are real-time). `PRO+` = Pro or Ultra.
-`ULTRA+` = Ultra or Business. Some BASIC+ endpoints return richer field-gated
+`BASIC+` = any valid key (including the free tier — note free keys read live feeds like the KOL tape on a 5-minute delay; paid tiers are real-time). `PRO+` = Pro, Ultra, Business or Enterprise.
+`ULTRA+` = Ultra, Business or Enterprise. Some BASIC+ endpoints return richer field-gated
 payloads on higher tiers (e.g. the launch-`bundle` cohort: BASIC gets the scalar
 signal, PRO the top-10 wallets, ULTRA the full cohort with alpha-wallet
 identity).
@@ -289,15 +309,16 @@ merge, so "remove this filter" stays expressible.
 
 ## Streaming
 
-Six WebSocket channels carry Robinhood Chain events live (same
-`wss://madeonsol.com/ws/v1/stream` protocol as the Solana stream client):
+The crate ships constants for six of the Robinhood Chain WebSocket channels (same
+`wss://madeonsol.com/ws/v1/stream` protocol as the Solana stream client; the server
+offers 17 RHC channels in total, listed at <https://madeonsol.com/streaming>):
 
 | Channel constant | Value | Tier | Payload |
 |---|---|---|---|
 | `stream::RHC_KOL_TRADES` | `rhc:kol_trades` | PRO+ (connection gate) | Every tracked-KOL buy/sell on chain 4663 (`rhc:kol_trade` events) |
 | `stream::RHC_DEX_TRADES` | `rhc:dex_trades` | **ULTRA+** | The full RHC DEX swap firehose, ~40-55 trades/s at tip (`rhc:dex_trade` events) |
 | `stream::RHC_COPYTRADE_SIGNALS` | `rhc:copytrade:signals` | PRO+ | Your copy-trade rule fires (`rhc:copytrade:signal`, user-scoped) |
-| `stream::RHC_PRICE_ALERT_EVENTS` | `rhc:price_alert:events` | PRO+ | Your price-alert fires (`rhc:price_alert:dip` / `rhc:price_alert:recovery`, user-scoped, ~15s polled) |
+| `stream::RHC_PRICE_ALERT_EVENTS` | `rhc:price_alert:events` | PRO+ | Your price-alert fires (`rhc:price_alert:dip` / `rhc:price_alert:recovery`, user-scoped, event-driven off each trade: a few seconds, not sub-second) |
 | `stream::RHC_KOL_COORDINATION` | `rhc:kol:coordination` | PRO+ | Your coordination-alert rule fires (`rhc:kol:coordination`, user-scoped) |
 | `stream::RHC_KOL_FIRST_TOUCHES` | `rhc:kol:first_touches` | PRO+ | Every token's FIRST tracked-KOL buy (`rhc:kol:first_touch`, **broadcast** — ULTRA gates only the first-touch subscription CRUD, not this channel) |
 
