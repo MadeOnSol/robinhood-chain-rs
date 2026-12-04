@@ -26,6 +26,14 @@ impl HttpCore {
         }
     }
 
+    /// Test-only: point the transport at a local mock server.
+    #[cfg(test)]
+    pub(crate) fn with_base_url(api_key: String, base_url: String) -> Self {
+        let mut core = Self::new(api_key);
+        core.base_url = base_url;
+        core
+    }
+
     pub(crate) async fn get<T, Q>(&self, path: &str, query: &Q) -> Result<T>
     where
         T: DeserializeOwned,

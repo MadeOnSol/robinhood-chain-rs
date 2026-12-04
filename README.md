@@ -122,6 +122,7 @@ The `RobinhoodChain` client exposes namespaced sub-clients:
 | 14 | `GET /rhc/tokens/{address}/buyer-quality` | `client.tokens.buyer_quality(addr)` | BASIC+ |
 | 15 | `GET /rhc/tokens/{address}/bundle` | `client.tokens.bundle(addr)` | BASIC+ |
 | 16 | `GET /rhc/tokens/{address}/top-traders` | `client.tokens.top_traders(addr, &params)` | PRO+ |
+| 16b | `GET /rhc/fifo-jobs/{job_key}` | `client.tokens.fifo_job(job_key)` (poll the async FIFO job from `top_traders` with `respond_async: Some(true)`) | PRO+ |
 | 17 | `GET /rhc/tokens/{address}/flow` | `client.tokens.flow(addr, &params)` | PRO+ |
 | 18 | `GET /rhc/tokens/{address}/peak-history` | `client.tokens.peak_history(addr, &params)` | PRO+ |
 | 19 | `GET /rhc/tokens/{address}/risk` | `client.tokens.risk(addr)` | PRO+ |
