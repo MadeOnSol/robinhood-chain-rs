@@ -157,6 +157,15 @@ pub enum DeployerLeaderboardSort {
     TokensDeployed,
     BestPeakMcUsd,
     LastDeployAt,
+    /// Deployer Hunter v2 sorts (server maps a pre-v2 name: see
+    /// `DeployerLeaderboardResponse::sort_requested` / `sort_note`).
+    RecentRate,
+    LifetimeRate,
+    OrganicRunners,
+    ResolvedLaunches,
+    #[serde(rename = "survival_1h_rate")]
+    Survival1hRate,
+    IndependentTradersMedian,
 }
 
 impl DeployerLeaderboardSort {
@@ -167,6 +176,12 @@ impl DeployerLeaderboardSort {
             Self::TokensDeployed => "tokens_deployed",
             Self::BestPeakMcUsd => "best_peak_mc_usd",
             Self::LastDeployAt => "last_deploy_at",
+            Self::RecentRate => "recent_rate",
+            Self::LifetimeRate => "lifetime_rate",
+            Self::OrganicRunners => "organic_runners",
+            Self::ResolvedLaunches => "resolved_launches",
+            Self::Survival1hRate => "survival_1h_rate",
+            Self::IndependentTradersMedian => "independent_traders_median",
         }
     }
 }
@@ -920,6 +935,25 @@ pub struct RhcTrade {
     /// Set if `trader_eoa` is a known deployer.
     #[serde(default)]
     pub deployer_tier: Option<String>,
+    /// The other side of THIS pool swap (server 2026-11-14): WETH/ETH/USDG/VIRTUAL
+    /// or, on a token-to-token swap, the other token. `None` when absent or when
+    /// the token side is not identified.
+    #[serde(default)]
+    pub quote: Option<RhcTradeQuote>,
+    /// Decimals of the quote leg; `None` when unknown.
+    #[serde(default)]
+    pub quote_decimals: Option<i64>,
+}
+
+/// `quote` on [`RhcTrade`].
+#[derive(Debug, Clone, Deserialize)]
+pub struct RhcTradeQuote {
+    #[serde(default)]
+    pub address: Option<String>,
+    #[serde(default)]
+    pub symbol: Option<String>,
+    #[serde(default)]
+    pub decimals: Option<i64>,
 }
 
 /// Response of [`Trades::list`](crate::api::trades::Trades::list).
@@ -931,6 +965,127 @@ pub struct TradesResponse {
     /// Pagination cursor (last row's `block_time`).
     #[serde(default)]
     pub next_before: Option<String>,
+    /// Data contract (`rhc-trades.v1`). Absent on older servers.
+    #[serde(default)]
+    pub data_contract: Option<RhcDataContract>,
+    /// Only when a request opted in with `exact_integers=true` (raw query; this
+    /// crate does not send it).
+    #[serde(default)]
+    pub exact_integers: Option<ExactIntegersMarker>,
+}
+
+/// Marker present only when a request opted in with `exact_integers=true`
+/// (server 2026-12-03).
+#[derive(Debug, Clone, Deserialize)]
+pub struct ExactIntegersMarker {
+    /// Always `true` when present.
+    pub applied: bool,
+    /// JSON paths served as exact decimal strings, e.g. `trades[].liquidity`.
+    #[serde(default)]
+    pub fields: Vec<String>,
+    /// Values served as null because no exact source exists.
+    pub unavailable: i64,
+}
+
+/// `source_cursor` on [`RhcDataContract`].
+#[derive(Debug, Clone, Deserialize)]
+pub struct RhcDataContractCursor {
+    #[serde(default)]
+    pub position: Option<i64>,
+    /// `slot` | `block`.
+    #[serde(default)]
+    pub unit: Option<String>,
+}
+
+/// `ingest_watermark.writer_state`: rhc-dex-stream's state at its last committed write.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RhcWriterState {
+    #[serde(default)]
+    pub head_block: Option<i64>,
+    #[serde(default)]
+    pub lag_blocks: Option<i64>,
+    /// `received` | `work` | `loss_owed` | `owed_window` | `reconnect_owed`.
+    #[serde(default)]
+    pub binding: Option<String>,
+    #[serde(default)]
+    pub open_loss_owed_ranges: Option<i64>,
+    #[serde(default)]
+    pub lowest_open_loss_owed_block: Option<i64>,
+}
+
+/// A position recorded by the WRITER of the source table (never a derived time).
+#[derive(Debug, Clone, Deserialize)]
+pub struct RhcIngestWatermark {
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub collector: Option<String>,
+    #[serde(default)]
+    pub stream: Option<String>,
+    #[serde(default)]
+    pub position: Option<i64>,
+    /// `slot` | `block`.
+    #[serde(default)]
+    pub position_unit: Option<String>,
+    #[serde(default)]
+    pub position_time: Option<String>,
+    #[serde(default)]
+    pub recorded_at: Option<String>,
+    #[serde(default)]
+    pub recorded_age_seconds: Option<i64>,
+    #[serde(default)]
+    pub semantics: Option<String>,
+    #[serde(default)]
+    pub fresh_within_seconds: Option<i64>,
+    #[serde(default)]
+    pub writer_state: Option<RhcWriterState>,
+}
+
+/// `method` on [`RhcDataContract`].
+#[derive(Debug, Clone, Deserialize)]
+pub struct RhcDataContractMethod {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub version: Option<String>,
+}
+
+/// `data_contract` on trades, holders and wallet PnL: when the answer was
+/// assembled (not source freshness), the writer's ingest watermark, method and
+/// evidence per component (`verified` | `inferred` | `unknown`; unknown is
+/// never zero). Additive; absent on older servers.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RhcDataContract {
+    /// e.g. `rhc-trades.v1`, `rhc-holders.v1`, `rhc-wallet-pnl.v1`.
+    #[serde(default)]
+    pub version: Option<String>,
+    #[serde(default)]
+    pub assembled_at: Option<String>,
+    #[serde(default)]
+    pub source_as_of: Option<String>,
+    #[serde(default)]
+    pub source_as_of_evidence: Option<String>,
+    #[serde(default)]
+    pub source_as_of_basis: Option<String>,
+    #[serde(default)]
+    pub source_cursor: Option<RhcDataContractCursor>,
+    #[serde(default)]
+    pub ingest_watermark: Option<RhcIngestWatermark>,
+    /// `measured` | `stale` | `unmeasured` | `not_applicable`.
+    #[serde(default)]
+    pub ingest_watermark_status: Option<String>,
+    #[serde(default)]
+    pub ingest_watermark_evidence: Option<String>,
+    #[serde(default)]
+    pub ingest_note: Option<String>,
+    #[serde(default)]
+    pub method: Option<RhcDataContractMethod>,
+    /// Open-ended summary of the body's own coverage fields.
+    #[serde(default)]
+    pub coverage: Option<serde_json::Value>,
+    /// Evidence per component (rows, completeness, holders, holder_count, realized_pnl, holdings).
+    #[serde(default)]
+    pub evidence: Option<HashMap<String, String>>,
 }
 
 // ─── Trades: liquidity removals (lp-events) ──────────────────────────────────
@@ -1033,6 +1188,11 @@ pub struct RhcLpEvent {
     /// |active delta| / active liquidity before (v3/v4); adds can exceed 1.
     #[serde(default)]
     pub active_share: Option<f64>,
+    /// Why `active_share` is `None`: `pool_created` | `not_concentrated` |
+    /// `pool_state_unknown` | `active_liquidity_unknown` | `no_active_liquidity`.
+    /// `None` = `active_share` is present (or an older server).
+    #[serde(default)]
+    pub active_share_reason: Option<String>,
     /// v2 only: amount / reserve before, from the pair's Sync.
     #[serde(default)]
     pub share_of_reserves: Option<f64>,
@@ -1435,6 +1595,96 @@ pub struct TokenDetailResponse {
     /// are unknown, not empty. Empty when every lookup succeeded.
     #[serde(default)]
     pub degraded_fields: Vec<String>,
+    /// Project-published information (socials, description, logo) with
+    /// per-field provenance. `None` fields are unknown, never a verified absence.
+    #[serde(default)]
+    pub project: Option<RhcTokenProject>,
+    /// Only when a request opted in with `exact_integers=true` (raw query; this
+    /// crate does not send it).
+    #[serde(default)]
+    pub exact_integers: Option<ExactIntegersMarker>,
+}
+
+/// Where one `project` field came from.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RhcTokenProjectSource {
+    /// Metadata document URL, or `dexscreener`.
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub observed_at: Option<String>,
+}
+
+/// One further metadata document on `project.additional_documents`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RhcTokenProjectDocument {
+    #[serde(default)]
+    pub source: Option<String>,
+    /// The document verbatim (deployer-controlled, no fixed schema); `None` when truncated.
+    #[serde(default)]
+    pub metadata: Option<serde_json::Value>,
+    #[serde(default)]
+    pub truncated: Option<bool>,
+}
+
+/// `project.website_check`: whether the project website mentions this token.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RhcWebsiteCheck {
+    /// `not_checked` | `found` | `not_found_on_checked_page` | `unreachable`.
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub token: Option<String>,
+    #[serde(default)]
+    pub observed_at: Option<String>,
+}
+
+/// `project` on [`TokenDetailResponse`].
+#[derive(Debug, Clone, Deserialize)]
+pub struct RhcTokenProject {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub symbol: Option<String>,
+    #[serde(default)]
+    pub github: Option<String>,
+    #[serde(default)]
+    pub website: Option<String>,
+    #[serde(default)]
+    pub twitter: Option<String>,
+    #[serde(default)]
+    pub telegram: Option<String>,
+    #[serde(default)]
+    pub discord: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub image_url: Option<String>,
+    /// The metadata document (token URI) the snapshot was read from.
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub observed_at: Option<String>,
+    #[serde(default)]
+    pub created_on: Option<String>,
+    /// Per-field provenance keyed by project field name.
+    #[serde(default)]
+    pub sources: Option<HashMap<String, RhcTokenProjectSource>>,
+    /// Publisher metadata document verbatim (deployer-controlled, no fixed schema).
+    #[serde(default)]
+    pub metadata: Option<serde_json::Value>,
+    #[serde(default)]
+    pub onchain_metadata: Option<serde_json::Value>,
+    #[serde(default)]
+    pub additional_documents: Option<Vec<RhcTokenProjectDocument>>,
+    #[serde(default)]
+    pub metadata_truncated: Option<bool>,
+    #[serde(default)]
+    pub website_check: Option<RhcWebsiteCheck>,
 }
 
 // ─── Tokens: token intel (top-traders / flow / peak-history / holders) ───────
@@ -1608,6 +1858,14 @@ pub struct CandlesResponse {
     /// Oldest instant actually searched; equals `from` when the whole window was scanned.
     #[serde(default)]
     pub covered_from: Option<String>,
+    /// `none` (server 2026-11-07): only stored candles are returned; an empty
+    /// bucket is absent, never synthesized.
+    #[serde(default)]
+    pub gap_fill: Option<String>,
+    /// Start of the bucket containing `as_of` (server 2026-11-07). A candle at or
+    /// after it is still OPEN and will change.
+    #[serde(default)]
+    pub open_bucket_start: Option<String>,
 }
 
 // ─── Tokens: KOL consensus ───────────────────────────────────────────────────
@@ -2016,6 +2274,68 @@ pub struct RhcDeployerRow {
     #[serde(default)]
     pub last_deploy_at: Option<String>,
     pub tier: String,
+    // Deployer Hunter v2 fields (absent in a v1 response):
+    #[serde(default)]
+    pub rule_version: Option<String>,
+    /// Launches at least 24 h old whose outcome is resolved.
+    #[serde(default)]
+    pub resolved_launches: Option<i64>,
+    /// Organic durable runners among the resolved launches.
+    #[serde(default)]
+    pub organic_runners: Option<i64>,
+    #[serde(default)]
+    pub recent_rate: Option<f64>,
+    #[serde(default)]
+    pub lifetime_rate: Option<f64>,
+    #[serde(default)]
+    pub recent_resolved: Option<i64>,
+    #[serde(default)]
+    pub recent_organic: Option<i64>,
+    #[serde(default)]
+    pub recent_results: Option<Vec<RhcDeployerRecentResult>>,
+    #[serde(default)]
+    pub survival_1h_rate: Option<f64>,
+    #[serde(default)]
+    pub survival_sample: Option<i64>,
+    #[serde(default)]
+    pub independent_traders_median: Option<f64>,
+    /// `none` | `suspected` | `manipulated`.
+    #[serde(default)]
+    pub manipulation_status: Option<String>,
+    /// 0–1.
+    #[serde(default)]
+    pub manipulation_confidence: Option<f64>,
+    /// `high` | `medium` | `low`.
+    #[serde(default)]
+    pub confidence: Option<String>,
+    #[serde(default)]
+    pub unsafe_recent_share: Option<f64>,
+    #[serde(default)]
+    pub cohort_7777_share: Option<f64>,
+    #[serde(default)]
+    pub instant_bundled_share: Option<f64>,
+    #[serde(default)]
+    pub history_days: Option<f64>,
+    /// Open-ended coverage summary.
+    #[serde(default)]
+    pub coverage: Option<serde_json::Value>,
+    #[serde(default)]
+    pub computed_at: Option<String>,
+    #[serde(default)]
+    pub tier_reasons: Option<Vec<String>>,
+}
+
+/// One recent launch on a v2 leaderboard row.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RhcDeployerRecentResult {
+    #[serde(default)]
+    pub token: Option<String>,
+    #[serde(default)]
+    pub organic: Option<bool>,
+    #[serde(default)]
+    pub peak_mc_usd: Option<f64>,
+    #[serde(default)]
+    pub survived_1h: Option<bool>,
 }
 
 /// Response of
@@ -2024,6 +2344,18 @@ pub struct RhcDeployerRow {
 pub struct DeployerLeaderboardResponse {
     pub chain: String,
     pub deployers: Vec<RhcDeployerRow>,
+    /// v2 only.
+    #[serde(default)]
+    pub rule_version: Option<String>,
+    /// v2 only: the sort applied.
+    #[serde(default)]
+    pub sort: Option<String>,
+    /// v2 only: present when a pre-v2 sort name was mapped.
+    #[serde(default)]
+    pub sort_requested: Option<String>,
+    /// v2 only.
+    #[serde(default)]
+    pub sort_note: Option<String>,
     /// The filtered deployer count; page with limit/offset until `has_more` is false.
     pub total: i64,
     pub limit: i64,
@@ -2401,6 +2733,12 @@ pub struct DeployerStatsResponse {
     pub graduation_definition: String,
     /// `"peak market cap >= $100,000"`.
     pub runner_definition: String,
+    /// Deployer Hunter v2 only.
+    #[serde(default)]
+    pub rule_version: Option<String>,
+    /// Deployer Hunter v2 only: the success event the tiers are earned on.
+    #[serde(default)]
+    pub organic_runner_definition: Option<String>,
 }
 
 // ─── Deployer-hunter: alerts ─────────────────────────────────────────────────
@@ -2484,6 +2822,72 @@ pub struct RhcDeployerAlert {
     /// When the on-chain event actually happened. This is the ordering key.
     #[serde(default)]
     pub event_at: Option<String>,
+    /// Deployer Hunter v2 only: reputation summary at read time.
+    #[serde(default)]
+    pub deployer_reputation: Option<RhcDeployerV2Reputation>,
+    /// Deployer Hunter v2 only: per-launch outcome; `None` until scored (or v1).
+    #[serde(default)]
+    pub token_outcome: Option<RhcDeployerTokenOutcome>,
+}
+
+/// `deployer_reputation` on a v2 [`RhcDeployerAlert`].
+#[derive(Debug, Clone, Deserialize)]
+pub struct RhcDeployerV2Reputation {
+    /// `elite` | `good` | `neutral` | `spammer`.
+    #[serde(default)]
+    pub tier: Option<String>,
+    #[serde(default)]
+    pub rule_version: Option<String>,
+    #[serde(default)]
+    pub resolved_launches: Option<i64>,
+    #[serde(default)]
+    pub organic_runners: Option<i64>,
+    #[serde(default)]
+    pub recent_rate: Option<f64>,
+    #[serde(default)]
+    pub survival_1h_rate: Option<f64>,
+    #[serde(default)]
+    pub survival_sample: Option<i64>,
+    #[serde(default)]
+    pub manipulation_status: Option<String>,
+    #[serde(default)]
+    pub confidence: Option<String>,
+}
+
+/// `token_outcome` on a v2 [`RhcDeployerAlert`].
+#[derive(Debug, Clone, Deserialize)]
+pub struct RhcDeployerTokenOutcome {
+    #[serde(default)]
+    pub rule_version: Option<String>,
+    #[serde(default)]
+    pub launched_at: Option<String>,
+    #[serde(default)]
+    pub detected_at: Option<String>,
+    #[serde(default)]
+    pub detected_mc_usd: Option<f64>,
+    #[serde(default)]
+    pub detection_delay_s: Option<i64>,
+    #[serde(default)]
+    pub resolved: Option<bool>,
+    #[serde(default)]
+    pub reached_100k: Option<bool>,
+    #[serde(default)]
+    pub durable_runner: Option<bool>,
+    #[serde(default)]
+    pub organic_runner: Option<bool>,
+    #[serde(default)]
+    pub independent_traders: Option<i64>,
+    #[serde(default)]
+    pub survived_1h: Option<bool>,
+    /// `safe` | `unsafe` | `unknown`.
+    #[serde(default)]
+    pub risk_status: Option<String>,
+    #[serde(default)]
+    pub manipulation_flags: Option<Vec<String>>,
+    #[serde(default)]
+    pub manipulation_confidence: Option<f64>,
+    #[serde(default)]
+    pub confidence: Option<String>,
 }
 
 /// Response of
@@ -3923,6 +4327,53 @@ pub struct WalletPnlResponse {
     pub notes: WalletPnlNotes,
     #[serde(default)]
     pub cache_hit: bool,
+    /// `complete` | `incomplete`.
+    #[serde(default)]
+    pub completeness: Option<String>,
+    /// Empty when complete: `proceeds_unattributed` | `unknown_consideration` |
+    /// `missing_cost_basis` | `time_budget` | `scope_recent`. `None` = older server.
+    #[serde(default)]
+    pub incomplete_reasons: Option<Vec<String>>,
+    /// `recent_trades` with `scope=recent` only.
+    #[serde(default)]
+    pub scope: Option<String>,
+    /// `scope=recent` only: trades this PnL was computed from (at most `trade_cap`).
+    #[serde(default)]
+    pub trades_used: Option<i64>,
+    /// `scope=recent` only.
+    #[serde(default)]
+    pub trade_cap: Option<i64>,
+    /// `scope=recent` only: span of the trades read.
+    #[serde(default)]
+    pub from: Option<String>,
+    #[serde(default)]
+    pub to: Option<String>,
+    /// `scope=recent` only: `true` when no older trade exists in the window.
+    #[serde(default)]
+    pub covers_full_window: Option<bool>,
+    /// `scope=recent` only: `trade_cap` | `time_budget`; `None` when not truncated.
+    #[serde(default)]
+    pub truncated_by: Option<String>,
+    /// Data contract (`rhc-wallet-pnl.v1`). Absent on older servers.
+    #[serde(default)]
+    pub data_contract: Option<RhcDataContract>,
+}
+
+/// `scope` for [`Wallet::pnl_with`](crate::api::wallet::Wallet::pnl_with).
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum WalletPnlScope {
+    /// The full 90-day window (server default).
+    Full,
+    /// Only the most recent trades (server 2026-11-22; see `trade_cap`).
+    Recent,
+}
+
+/// Query parameters for [`Wallet::pnl_with`](crate::api::wallet::Wallet::pnl_with).
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct WalletPnlParams {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scope: Option<WalletPnlScope>,
 }
 
 /// Totals across the open book.
@@ -4950,6 +5401,83 @@ pub struct TopTradersResponse {
     /// Interim attribution disclosure (pre-2026-07-18 history not reflected).
     #[serde(default)]
     pub attribution: Option<RhcAttributionNote>,
+    /// Data-contract evidence for this answer (`rhc-top-traders.v1`).
+    #[serde(default)]
+    pub data_contract: Option<RhcTopTradersDataContract>,
+}
+
+/// `data_contract.ranking` on top traders.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RhcTopTradersRankingContract {
+    /// `net_eth_flow`.
+    #[serde(default)]
+    pub method: Option<String>,
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub source_cursor: Option<String>,
+    #[serde(default)]
+    pub source_cursor_evidence: Option<String>,
+    #[serde(default)]
+    pub evidence: Option<String>,
+}
+
+/// `data_contract.fifo` on top traders.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RhcTopTradersFifoContract {
+    #[serde(default)]
+    pub method: Option<String>,
+    /// Changes only when the FIFO semantics change.
+    #[serde(default)]
+    pub method_version: Option<i64>,
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub window: Option<String>,
+    /// Same value as the top-level `fifo_status`.
+    #[serde(default)]
+    pub status: Option<String>,
+}
+
+/// `data_contract.coverage` on top traders.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RhcTopTradersCoverageContract {
+    #[serde(default)]
+    pub attributed_only: Option<bool>,
+    #[serde(default)]
+    pub attribution_complete_from: Option<String>,
+}
+
+/// `data_contract.holdings` on top traders.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RhcTopTradersHoldingsContract {
+    /// `unknown`.
+    #[serde(default)]
+    pub evidence: Option<String>,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+/// `data_contract` on [`TopTradersResponse`]: assembly time (not source
+/// freshness), ranking-source freshness, FIFO method and holdings evidence.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RhcTopTradersDataContract {
+    #[serde(default)]
+    pub version: Option<String>,
+    #[serde(default)]
+    pub assembled_at: Option<String>,
+    #[serde(default)]
+    pub source_as_of: Option<String>,
+    #[serde(default)]
+    pub source_as_of_evidence: Option<String>,
+    #[serde(default)]
+    pub ranking: Option<RhcTopTradersRankingContract>,
+    #[serde(default)]
+    pub fifo: Option<RhcTopTradersFifoContract>,
+    #[serde(default)]
+    pub coverage: Option<RhcTopTradersCoverageContract>,
+    #[serde(default)]
+    pub holdings: Option<RhcTopTradersHoldingsContract>,
 }
 
 /// `fifo_job` on a top-traders answer.
@@ -5111,6 +5639,98 @@ pub struct TokenRiskResponse {
     pub assessment: Option<TokenRiskAssessment>,
     #[serde(default)]
     pub coverage: Option<serde_json::Value>,
+    /// Present only when the server flag RHC_TAX_SIM is on (not enabled yet).
+    /// Same as `taxes.buy_tax_bps`; `None` = absent or not measured, never 0 by default.
+    #[serde(default)]
+    pub buy_tax_bps: Option<i64>,
+    /// Present only when RHC_TAX_SIM is on. 10000 = a sell delivers nothing to the pair.
+    #[serde(default)]
+    pub sell_tax_bps: Option<i64>,
+    /// Present only when RHC_TAX_SIM is on: buy and sell tax measured on the
+    /// token's own venue at one pinned block.
+    #[serde(default)]
+    pub taxes: Option<RhcTokenTaxes>,
+}
+
+/// `declared` on [`RhcTaxSide`]: the on-chain declared rate (today only Flap tokens).
+#[derive(Debug, Clone, Deserialize)]
+pub struct RhcTaxDeclared {
+    pub tax_bps: i64,
+    pub contract: String,
+    #[serde(default)]
+    pub helper: Option<String>,
+    pub block: i64,
+}
+
+/// `conflict` on [`RhcTaxSide`]: simulation and declaration disagree by more than 50 bps.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RhcTaxConflict {
+    pub simulated_tax_bps: i64,
+    pub declared_tax_bps: i64,
+}
+
+/// `route_fee_source` on [`RhcTaxSide`].
+#[derive(Debug, Clone, Deserialize)]
+pub struct RhcRouteFeeSource {
+    /// `uniswap_v4_hook` | `launchpad_fee`.
+    pub kind: String,
+    pub address: String,
+}
+
+/// One side (buy or sell) of [`RhcTokenTaxes`]. Every key is always present.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RhcTaxSide {
+    /// `measured` | `declared` | `unknown` | `not_assessed`.
+    pub status: String,
+    #[serde(default)]
+    pub tax_bps: Option<i64>,
+    /// `simulated` | `declared_onchain`.
+    #[serde(default)]
+    pub basis: Option<String>,
+    #[serde(default)]
+    pub declared: Option<RhcTaxDeclared>,
+    #[serde(default)]
+    pub conflict: Option<RhcTaxConflict>,
+    /// Raw uint256 strings.
+    #[serde(default)]
+    pub amount_in_raw: Option<String>,
+    #[serde(default)]
+    pub amount_received_raw: Option<String>,
+    #[serde(default)]
+    pub estimated_weth_raw: Option<String>,
+    /// Fee the ROUTE took (a uniswap-v4 hook or a launchpad curve), outside the token's own tax.
+    #[serde(default)]
+    pub route_fee_bps: Option<i64>,
+    #[serde(default)]
+    pub route_fee_source: Option<RhcRouteFeeSource>,
+    #[serde(default)]
+    pub reason: Option<String>,
+    /// `synthetic_fresh_wallet` when measured from a swap by a fresh synthetic wallet (server 2026-11-26).
+    #[serde(default)]
+    pub wallet_scope: Option<String>,
+}
+
+/// `taxes` on [`TokenRiskResponse`].
+#[derive(Debug, Clone, Deserialize)]
+pub struct RhcTokenTaxes {
+    /// `measured` | `declared` | `unknown` | `not_assessed`.
+    pub status: String,
+    #[serde(default)]
+    pub buy_tax_bps: Option<i64>,
+    #[serde(default)]
+    pub sell_tax_bps: Option<i64>,
+    #[serde(default)]
+    pub venue: Option<String>,
+    #[serde(default)]
+    pub pool: Option<String>,
+    #[serde(default)]
+    pub block: Option<i64>,
+    /// `eth_simulateV1_router_swap` | `onchain_declaration`.
+    pub method: String,
+    pub buy: RhcTaxSide,
+    pub sell: RhcTaxSide,
+    #[serde(default)]
+    pub reason: Option<String>,
 }
 
 /// One holder of `GET /rhc/tokens/{address}/holders`.
@@ -5213,6 +5833,9 @@ pub struct HoldersResponse {
     pub reconciliation: Option<serde_json::Value>,
     #[serde(default)]
     pub source: Option<serde_json::Value>,
+    /// Data contract (`rhc-holders.v1`). Absent on older servers.
+    #[serde(default)]
+    pub data_contract: Option<RhcDataContract>,
 }
 
 // ─── Wallet funding evidence (GET /rhc/wallet/{address}/funding) ─────────────
