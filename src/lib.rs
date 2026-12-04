@@ -157,8 +157,17 @@ impl RobinhoodChain {
             return Err(RobinhoodChainError::MissingApiKey);
         }
 
-        let core = Arc::new(HttpCore::new(api_key));
-        Ok(Self {
+        Ok(Self::from_core(Arc::new(HttpCore::new(api_key))))
+    }
+
+    /// Test-only: a client whose transport targets `base_url` (mock server).
+    #[cfg(test)]
+    pub(crate) fn with_base_url(api_key: &str, base_url: &str) -> Self {
+        Self::from_core(Arc::new(HttpCore::with_base_url(api_key.into(), base_url.into())))
+    }
+
+    fn from_core(core: Arc<HttpCore>) -> Self {
+        Self {
             kol: Kol { core: Arc::clone(&core) },
             trades: Trades { core: Arc::clone(&core) },
             tokens: Tokens { core: Arc::clone(&core) },
@@ -168,9 +177,12 @@ impl RobinhoodChain {
             copytrade: CopyTrade { core: Arc::clone(&core) },
             price_alerts: PriceAlerts { core: Arc::clone(&core) },
             stream: Stream { core },
-        })
+        }
     }
 }
+
+#[cfg(test)]
+mod mock_http_tests;
 
 #[cfg(test)]
 mod tests {
