@@ -215,6 +215,23 @@ impl Tokens {
             .await
     }
 
+    /// Poll a queued top-traders FIFO computation
+    /// (`GET /rhc/fifo-jobs/{job_key}`, PRO+, key mode only).
+    ///
+    /// `job_key` is `fifo_job.job_key` from a [`top_traders`](Self::top_traders)
+    /// answer with `fifo_status: "pending"` (opt in with
+    /// `TopTradersParams { respond_async: Some(true), .. }`). One read, never
+    /// queues work. Only `status == "ready"` (`complete`) carries rows;
+    /// `pending` (HTTP 202, poll again after `retry_after_seconds`), `failed`,
+    /// `expired` and `unknown` return `Ok` with empty `traders`. Accounts
+    /// without the async FIFO outcome get an API error 404
+    /// `fifo_async_not_enabled`.
+    pub async fn fifo_job(&self, job_key: &str) -> Result<FifoJobResponse> {
+        self.core
+            .get(&format!("/rhc/fifo-jobs/{}", job_key), &())
+            .await
+    }
+
     /// Net buy/sell flow by trader cohort (`GET /rhc/tokens/{address}/flow`, PRO+).
     ///
     /// **Sign convention: `net_eth = sell − buy`.** A POSITIVE value means the

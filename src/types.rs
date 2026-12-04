@@ -1448,6 +1448,13 @@ pub struct TopTradersParams {
     /// Page offset (0..=10000).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub offset: Option<u32>,
+    /// `Some(true)` opts this request in to the async FIFO outcome (sent as
+    /// `async=true`, the query form of `Prefer: respond-async`) when the server
+    /// offers it: a FIFO computation that misses the interactive budget is
+    /// queued and answered `fifo_status: "pending"` with `fifo_job`; poll it with
+    /// [`Tokens::fifo_job`](crate::api::tokens::Tokens::fifo_job). Key mode only.
+    #[serde(rename = "async", skip_serializing_if = "Option::is_none")]
+    pub respond_async: Option<bool>,
 }
 
 /// Query parameters for [`Tokens::flow`](crate::api::tokens::Tokens::flow).
@@ -4172,7 +4179,10 @@ pub struct TokenLocksParams {
     /// Locker contract address.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub locker: Option<String>,
-    /// Locker family, e.g. `pinklock`, `hoodlock`, `sablier`.
+    /// Locker family filter. Catalogued families (OpenAPI enum, 2026-12-04):
+    /// `pinklock`, `teamfinance`, `teamfinance-nft`, `uncx-v2-lp`, `uncx-v3-lp`, `uncx-vesting`, `vesting-fork`, `goplus`, `titan`, `titan-position`, `titan-vesting`, `hoodlock`, `hoodlock-vesting`, `sablier`, `stonkbrokers-vesting`
+    /// (StonkBrokers Safety Deposit Box vesting). Kept a `String` so a newly
+    /// catalogued family needs no crate release.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub family: Option<String>,
     /// `lock` | `vesting`.
@@ -4340,6 +4350,8 @@ pub struct TokenLock {
     pub provider: Option<LockProvider>,
     #[serde(default)]
     pub explorer: Option<LockExplorer>,
+    /// Locker family id, e.g. `pinklock`, `sablier`, `stonkbrokers-vesting`
+    /// (see [`TokenLocksParams::family`] for the catalogued list).
     pub family: String,
     #[serde(default)]
     pub family_name: Option<String>,
@@ -4849,6 +4861,16 @@ pub struct RhcTopTrader {
     /// `None` when the response's `fifo_status` is not `ok`.
     #[serde(default)]
     pub fifo: Option<RhcTopTraderFifo>,
+    /// Applies only to `fifo.realized_pnl_eth`: `complete` | `partial` |
+    /// `unavailable` (no FIFO row). Not a grade of the cashflow ranking.
+    #[serde(default)]
+    pub pnl_coverage: Option<String>,
+    /// Evidence class of the FIFO cost basis: `verified` | `inferred` | `unknown`.
+    #[serde(default)]
+    pub cost_basis_evidence: Option<String>,
+    /// Always `unknown` here: this route never reads balances.
+    #[serde(default)]
+    pub holding_evidence: Option<String>,
 }
 
 /// Per-trader `fifo` block on `GET /rhc/tokens/{address}/top-traders`.
@@ -4899,14 +4921,95 @@ pub struct TopTradersResponse {
     /// Method of the per-trader `fifo` block (`fifo`).
     #[serde(default)]
     pub cost_method: Option<String>,
-    /// `ok` | `unavailable` | `timeout` | `error`. The ranking never depends on it.
+    /// Ordering basis: `net_eth_flow` (observed cashflow, not FIFO PnL).
+    #[serde(default)]
+    pub ranking_metric: Option<String>,
+    /// `ok` | `unavailable` | `timeout` | `error`, plus with the async outcome
+    /// `pending` (queued, see `fifo_job`) and `failed`. `pending` / `failed`
+    /// never carry FIFO rows (`None`, never zero). The ranking never depends on it.
     #[serde(default)]
     pub fifo_status: Option<String>,
+    /// Async outcome only: `live` | `async_job` (a stored result computed at `fifo_as_of`).
+    #[serde(default)]
+    pub fifo_source: Option<String>,
+    /// Async outcome only: when the FIFO numbers were computed (at most 10 minutes old for `async_job`).
+    #[serde(default)]
+    pub fifo_as_of: Option<String>,
+    /// Async outcome only: the queued computation for this token + wallet page.
+    #[serde(default)]
+    pub fifo_job: Option<RhcTopTradersFifoJob>,
+    /// Only on an opted-in request: `applied` | `capacity_refused` | `not_applied`.
+    #[serde(default)]
+    pub async_status: Option<String>,
+    /// Only with `async_status: "capacity_refused"`: `queue_busy` | `queue_slow` |
+    /// `worker_stale` | `queue_unobservable` | `queue_full`.
+    #[serde(default)]
+    pub async_capacity_reason: Option<String>,
     #[serde(default)]
     pub fifo_note: Option<String>,
     /// Interim attribution disclosure (pre-2026-07-18 history not reflected).
     #[serde(default)]
     pub attribution: Option<RhcAttributionNote>,
+}
+
+/// `fifo_job` on a top-traders answer.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RhcTopTradersFifoJob {
+    /// Pass to [`Tokens::fifo_job`](crate::api::tokens::Tokens::fifo_job). Format `rfj1_` + 32 hex.
+    pub job_key: String,
+    /// `pending` | `ready` | `failed`.
+    pub status: String,
+    #[serde(default)]
+    pub requested_at: Option<String>,
+    #[serde(default)]
+    pub completed_at: Option<String>,
+    /// A ready or failed result is discarded after this.
+    #[serde(default)]
+    pub expires_at: Option<String>,
+    /// Set while pending.
+    #[serde(default)]
+    pub retry_after_seconds: Option<u64>,
+}
+
+/// One row of a ready [`FifoJobResponse`].
+#[derive(Debug, Clone, Deserialize)]
+pub struct FifoJobTrader {
+    pub trader_eoa: String,
+    pub fifo: RhcTopTraderFifo,
+}
+
+/// Body of `GET /rhc/fifo-jobs/{job_key}`
+/// ([`Tokens::fifo_job`](crate::api::tokens::Tokens::fifo_job)). Only `status`
+/// `ready` (`complete: true`) carries rows; `pending` (HTTP 202), `failed`,
+/// `expired` and `unknown` have `traders` empty and `count` 0, never zeros.
+#[derive(Debug, Clone, Deserialize)]
+pub struct FifoJobResponse {
+    pub chain: String,
+    pub job_key: String,
+    /// `pending` | `ready` | `failed` | `expired` | `unknown`.
+    pub status: String,
+    /// True only for `ready`.
+    pub complete: bool,
+    #[serde(default)]
+    pub requested_at: Option<String>,
+    #[serde(default)]
+    pub completed_at: Option<String>,
+    #[serde(default)]
+    pub expires_at: Option<String>,
+    /// Set only while `pending`.
+    #[serde(default)]
+    pub retry_after_seconds: Option<u64>,
+    /// When the FIFO numbers were computed (`ready` only).
+    #[serde(default)]
+    pub fifo_as_of: Option<String>,
+    #[serde(default)]
+    pub fifo_method_version: Option<i64>,
+    #[serde(default)]
+    pub traders: Vec<FifoJobTrader>,
+    #[serde(default)]
+    pub count: i64,
+    #[serde(default)]
+    pub fifo_note: Option<String>,
 }
 
 /// One cohort of `GET /rhc/tokens/{address}/flow`.
@@ -5306,6 +5409,9 @@ pub struct RhcHeldNow {
     /// True only when every cohort wallet was read.
     #[serde(default)]
     pub complete: Option<bool>,
+    /// Why the totals are `None`, e.g. `clusters_truncated` (bundle-share: the
+    /// cluster list hit `clusters_limit`; balances are not read) or
+    /// `cluster_wallets_truncated`.
     #[serde(default)]
     pub incomplete_reason: Option<String>,
     /// Exact uint256 sum (decimal string); `None` unless complete.
@@ -5386,6 +5492,29 @@ pub struct BundleShareResponse {
     /// `ok` | `unavailable` | `timeout` | `error`.
     #[serde(default)]
     pub clusters_status: Option<String>,
+    /// True only when every coordinated buy cluster in the window was read:
+    /// `clusters_status` ok AND fewer than `clusters_limit` clusters came back.
+    /// When false (`held_now.incomplete_reason` `clusters_truncated`, or `scope`
+    /// `launch_cohort_only`), `bundled_pct_of_supply_now` is `None` (server 2026-10-15).
+    #[serde(default)]
+    pub clusters_complete: Option<bool>,
+    /// Most clusters read per request (200). A response with this many clusters
+    /// is treated as possibly truncated.
+    #[serde(default)]
+    pub clusters_limit: Option<u32>,
+    /// What `bundled_pct_of_supply_now` measures: `same_block_heuristic` on
+    /// Robinhood Chain (server 2026-11-11).
+    #[serde(default)]
+    pub bundled_pct_basis: Option<String>,
+    /// The strict (proven lower bound) measure. Always `None` on Robinhood
+    /// Chain (`strict_bundle.status` `not_supported`); never 0 for unknown.
+    #[serde(default)]
+    pub strict_bundle_pct_of_supply_now: Option<f64>,
+    /// How the strict measure was computed (`definition`, `basis`, `status`,
+    /// `incomplete_reason`, ...). Raw JSON: on Robinhood Chain it reports
+    /// `not_supported`.
+    #[serde(default)]
+    pub strict_bundle: Option<serde_json::Value>,
     #[serde(default)]
     pub wallets: Option<BundleShareWallets>,
     #[serde(default)]

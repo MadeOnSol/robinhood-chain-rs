@@ -4,7 +4,7 @@
  * Robinhood Chain API surface.
  *
  * This standalone crate is NOT scanned by the monorepo's sdk-route-parity guard,
- * so it ships its own. The 65 `/rhc/*` paths (5 of them aliases) — carrying 74 operations, because
+ * so it ships its own. The 66 `/rhc/*` paths (5 of them aliases) — carrying 75 operations, because
  * the ten rule-engine paths each serve several HTTP methods — are pinned below
  * (from the "MadeOnSol — Robinhood Chain API" OpenAPI spec). The check:
  *
@@ -23,7 +23,7 @@ import path from "node:path";
 
 const SRC = process.env.SRC_DIR || "src";
 
-// The 65 documented Robinhood Chain paths, normalized ({param} -> :p).
+// The 66 documented Robinhood Chain paths, normalized ({param} -> :p).
 const RHC_ROUTES = [
   "/rhc/alpha-wallets",
   "/rhc/alpha/leaderboard",
@@ -41,6 +41,7 @@ const RHC_ROUTES = [
   "/rhc/deployer-hunter/recent-bonds",
   "/rhc/deployer-hunter/stats",
   "/rhc/equities",
+  "/rhc/fifo-jobs/:p",
   "/rhc/kol/:p",
   "/rhc/kol/coordination",
   "/rhc/kol/coordination/alerts",
