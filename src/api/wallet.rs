@@ -53,6 +53,13 @@ impl Wallet {
         self.core.get(&format!("/rhc/wallet/{address}/pnl"), &()).await
     }
 
+    /// [`pnl`](Wallet::pnl) with query parameters. `scope: Some(WalletPnlScope::Recent)`
+    /// computes from only the most recent trades and fills `scope`, `trades_used`,
+    /// `trade_cap`, `from` / `to`, `covers_full_window` and `truncated_by`.
+    pub async fn pnl_with(&self, address: &str, params: &WalletPnlParams) -> Result<WalletPnlResponse> {
+        self.core.get(&format!("/rhc/wallet/{address}/pnl"), params).await
+    }
+
     /// Open positions only (`GET /rhc/wallet/{address}/positions`, PRO+).
     ///
     /// The same FIFO pass as [`pnl`](Wallet::pnl) without the curve and closed
