@@ -432,4 +432,34 @@ impl Tokens {
             .get(&format!("/rhc/tokens/{}/early-buyers", address), params)
             .await
     }
+
+    /// v0.16 — Exact Robinhood Chain sell quote per venue
+    /// (`GET /rhc/tokens/{address}/sell-quote?amount=<raw>`): what a seller of
+    /// `amount` raw units receives on each known venue, measured by simulating
+    /// the venue's own sell call on our node on top of one pinned block
+    /// `as_of_block`, in the quote token's raw units (`quote_address`, zero
+    /// address = native ETH; `quote_decimals`).
+    ///
+    /// **NOT RELEASED: server flag `SELL_QUOTE_API` off -> HTTP 404
+    /// `sell_quote_not_released`** (arrives as [`Error::Api`](crate::Error::Api)
+    /// with `status == 404`). Tier PRO+ (provisional).
+    ///
+    /// A quote is a SNAPSHOT (`price_semantics: "snapshot_not_guaranteed"`):
+    /// later state can differ and execution is not guaranteed. A number is
+    /// served only when the venue's engine proved it for this exact amount;
+    /// otherwise the venue is `status: "refused"` with one closed `reason` and
+    /// every amount `None` (never 0 for unknown). The ETH and USD values
+    /// are estimates from a price and never change `amount_out_raw`. Up to 5
+    /// venues per request; `best_pool_by_quote` ranks only within one quote
+    /// token. Any query parameter other than `amount` is a 400
+    /// `unsupported_parameter`.
+    pub async fn sell_quote(
+        &self,
+        address: &str,
+        params: &RhcSellQuoteParams,
+    ) -> Result<RhcSellQuoteResponse> {
+        self.core
+            .get(&format!("/rhc/tokens/{}/sell-quote", address), params)
+            .await
+    }
 }

@@ -7089,3 +7089,91 @@ pub struct PositionStatusEvent {
     #[serde(default)]
     pub gap_note: Option<String>,
 }
+
+// ── Sell quote (NOT RELEASED: server flag SELL_QUOTE_API off -> HTTP 404 sell_quote_not_released) ──
+
+/// Query for [`Token::sell_quote`](crate::api::token::Token::sell_quote).
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct RhcSellQuoteParams {
+    /// Token amount to sell in RAW units (positive integer string, at most uint256).
+    /// No decimals, sign or exponent.
+    pub amount: String,
+}
+
+/// One venue's exact answer or closed refusal. Every amount is `None` when
+/// refused (never 0 for unknown).
+#[derive(Debug, Clone, Deserialize)]
+pub struct RhcSellQuoteVenue {
+    pub venue_model: String,
+    pub pool: String,
+    /// `"ok"` or `"refused"`.
+    pub status: String,
+    /// `None` when ok; one closed reason when refused (OpenAPI enum).
+    #[serde(default)]
+    pub reason: Option<String>,
+    #[serde(default)]
+    pub reason_detail: Option<String>,
+    pub retryable: bool,
+    /// Token the seller receives; `0x0000000000000000000000000000000000000000` = native ETH.
+    #[serde(default)]
+    pub quote_address: Option<String>,
+    #[serde(default)]
+    pub quote_decimals: Option<u32>,
+    /// What the seller receives, exact integer
+    /// string, raw quote units.
+    #[serde(default)]
+    pub amount_out_raw: Option<String>,
+    #[serde(default)]
+    pub gross_out_raw: Option<String>,
+    /// Per-component fees in raw units of the side they are charged on.
+    #[serde(default)]
+    pub fees: Option<HashMap<String, String>>,
+    /// ESTIMATE from a price; never feeds `amount_out_raw`.
+    #[serde(default)]
+    pub amount_out_eth_estimate: Option<f64>,
+    /// ESTIMATE from a price; never feeds `amount_out_raw`.
+    #[serde(default)]
+    pub amount_out_usd_estimate: Option<f64>,
+    /// `ok` | `native_price_unavailable` | `usd_price_unavailable` | `not_applicable`.
+    #[serde(default)]
+    pub estimate_status: Option<String>,
+    /// Block the sell was simulated on (state of that block).
+    #[serde(default)]
+    pub as_of_block: Option<u64>,
+    #[serde(default)]
+    pub head_block: Option<u64>,
+    #[serde(default)]
+    pub blocks_behind_head: Option<u64>,
+    #[serde(default)]
+    pub age_ms: Option<u64>,
+    /// Always `"snapshot_not_guaranteed"`.
+    pub price_semantics: String,
+}
+
+/// `GET /rhc/tokens/{address}/sell-quote` response (contract `sell-quote.v1`).
+#[derive(Debug, Clone, Deserialize)]
+pub struct RhcSellQuoteResponse {
+    /// `"sell-quote.v1"`.
+    pub contract: String,
+    /// `"robinhood"`.
+    pub chain: String,
+    pub address: String,
+    /// `"ok"` when at least one venue returned a quote, else `"refused"`.
+    pub status: String,
+    #[serde(default)]
+    pub reason: Option<String>,
+    #[serde(default)]
+    pub reason_detail: Option<String>,
+    pub retryable: bool,
+    pub amount_in_raw: String,
+    #[serde(default)]
+    pub token_decimals: Option<u32>,
+    /// Always `"snapshot_not_guaranteed"`.
+    pub price_semantics: String,
+    /// Quote address -> pool with the highest `amount_out_raw` among ok venues.
+    /// Different quote tokens are never ranked against each other.
+    #[serde(default)]
+    pub best_pool_by_quote: HashMap<String, String>,
+    #[serde(default)]
+    pub quotes: Vec<RhcSellQuoteVenue>,
+}
