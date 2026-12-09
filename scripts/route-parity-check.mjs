@@ -91,8 +91,6 @@ const RHC_ROUTES = [
   "/rhc/wallet/:p/pnl",
   "/rhc/wallet/:p/positions",
   "/rhc/wallet/:p/trades",
-  // Flag-gated (server SELL_QUOTE_API off): the route exists, answers 404
-  // sell_quote_not_released until activation.
   "/rhc/tokens/:p/sell-quote",
 ];
 const ROUTES = new Set(RHC_ROUTES);
