@@ -643,5 +643,22 @@ mod tests {
             "is_active":false,"created_at":"t","updated_at":"t"}"#;
         let o: types::RhcCopyTradeSubscription = serde_json::from_str(old).unwrap();
         assert!(o.source_admission.is_none() && o.operational_state.is_none());
+        assert!(o.delivery_7d.is_none());
+    }
+
+    #[test]
+    fn copytrade_delivery_7d_parses() {
+        // Server 2026-12-06: delivery_7d on every rule; null = unknown, not zero.
+        let rule = r#"{"id":3,"source_wallets":["0xaa"],"delivery_7d":{"window_days":7,"signals":4,
+            "delivered":1,"not_delivered_ws_not_connected":3,"not_delivered_ws_not_subscribed":0,
+            "not_delivered_other":0,"last_signal_at":"2026-12-06T10:00:00Z","last_delivered_at":null}}"#;
+        let r: types::RhcCopyTradeSubscription = serde_json::from_str(rule).unwrap();
+        let d = r.delivery_7d.expect("delivery_7d present");
+        assert_eq!(d.window_days, Some(7));
+        assert_eq!(d.not_delivered_ws_not_connected, Some(3));
+        assert!(d.last_delivered_at.is_none());
+        let unknown = r#"{"id":4,"source_wallets":["0xaa"],"delivery_7d":null}"#;
+        let u: types::RhcCopyTradeSubscription = serde_json::from_str(unknown).unwrap();
+        assert!(u.delivery_7d.is_none());
     }
 }
