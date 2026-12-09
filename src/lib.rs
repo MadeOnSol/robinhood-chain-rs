@@ -649,7 +649,9 @@ mod tests {
     #[test]
     fn copytrade_delivery_7d_parses() {
         // Server 2026-12-06: delivery_7d on every rule; null = unknown, not zero.
-        let rule = r#"{"id":3,"source_wallets":["0xaa"],"delivery_7d":{"window_days":7,"signals":4,
+        let rule = r#"{"id":3,"name":null,"source_wallets":["0xaa"],"min_trade_eth":0,"only_action":"buy",
+            "sizing_mode":"fixed","sizing_amount":0.05,"delivery_mode":"websocket","webhook_url":null,
+            "is_active":true,"created_at":"t","updated_at":"t","delivery_7d":{"window_days":7,"signals":4,
             "delivered":1,"not_delivered_ws_not_connected":3,"not_delivered_ws_not_subscribed":0,
             "not_delivered_other":0,"last_signal_at":"2026-12-06T10:00:00Z","last_delivered_at":null}}"#;
         let r: types::RhcCopyTradeSubscription = serde_json::from_str(rule).unwrap();
@@ -657,8 +659,8 @@ mod tests {
         assert_eq!(d.window_days, Some(7));
         assert_eq!(d.not_delivered_ws_not_connected, Some(3));
         assert!(d.last_delivered_at.is_none());
-        let unknown = r#"{"id":4,"source_wallets":["0xaa"],"delivery_7d":null}"#;
-        let u: types::RhcCopyTradeSubscription = serde_json::from_str(unknown).unwrap();
+        let unknown = rule.replace(r#""delivery_7d":{"#, r#""delivery_7d":null,"unused_extra":{"#);
+        let u: types::RhcCopyTradeSubscription = serde_json::from_str(&unknown).unwrap();
         assert!(u.delivery_7d.is_none());
     }
 }
