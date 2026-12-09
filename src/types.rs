@@ -3354,6 +3354,42 @@ pub struct RhcCopyTradeSubscription {
     /// `source_producer_stale`, `bus_disconnected`, `engine_state_stale`.
     #[serde(default)]
     pub monitoring_reasons: Option<Vec<String>>,
+    /// Server 2026-12-06 — live delivery of this rule's signals over the last
+    /// 7 days. `None` = absent or `null` (the summary could not be read:
+    /// unknown, not zero).
+    #[serde(default)]
+    pub delivery_7d: Option<RhcCopyTradeDelivery7d>,
+}
+
+/// Live delivery of a copy-trade rule's signals over the last 7 days (server
+/// 2026-12-06). A signal is created when the source wallet trades and then
+/// pushed (WebSocket and/or webhook); `not_delivered_*` count signals created
+/// but not pushed live, by reason. A rule with no signals in the window has
+/// `signals = Some(0)`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct RhcCopyTradeDelivery7d {
+    #[serde(default)]
+    pub window_days: Option<u32>,
+    /// Signals created in the window.
+    #[serde(default)]
+    pub signals: Option<u64>,
+    /// Signals written to a live socket or accepted by the webhook.
+    #[serde(default)]
+    pub delivered: Option<u64>,
+    /// Created while no WebSocket connection was open.
+    #[serde(default)]
+    pub not_delivered_ws_not_connected: Option<u64>,
+    /// Created while a connection was open but not subscribed to the copy-trade
+    /// channel.
+    #[serde(default)]
+    pub not_delivered_ws_not_subscribed: Option<u64>,
+    /// Not delivered for another reason (webhook failure, replay dropped, ...).
+    #[serde(default)]
+    pub not_delivered_other: Option<u64>,
+    #[serde(default)]
+    pub last_signal_at: Option<String>,
+    #[serde(default)]
+    pub last_delivered_at: Option<String>,
 }
 
 /// A non-fatal note on a copy-trade rule; the rule is saved unchanged.
